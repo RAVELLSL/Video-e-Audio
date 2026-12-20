@@ -1,0 +1,34 @@
+<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sintonia • Downloads</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% 0,#173845,transparent 60%),#080f19;color:#f4f8ff;font:16px/1.5 system-ui;min-height:100vh}main{width:min(570px,92%);margin:auto;padding:7vh 0}header{display:flex;align-items:center;gap:12px;letter-spacing:3px;font-weight:800;font-size:13px}svg{color:#54f2cc}h1{font-size:clamp(32px,6vw,46px);letter-spacing:-2px;line-height:1.12;margin:38px 0 12px}p,footer,small{color:#afbfce}form{background:#111d2b;border:1px solid #304152;border-radius:24px;padding:clamp(18px,5vw,32px);margin:26px 0 18px;box-shadow:0 20px 60px #0003}label{font-size:14px;font-weight:600}input,select,button,.tile{font:inherit;color:inherit;border:1px solid #38495c;background:#0b1420;width:100%;padding:14px;border-radius:12px;margin-top:8px}button,select,.tile{cursor:pointer}button{background:#54f2cc;color:#06271f;font-weight:bold;margin-top:24px;border:none}button:hover{filter:brightness(1.09)}button:disabled{opacity:.65}section{display:flex;gap:12px;margin:16px 0 22px}.tile{display:grid;gap:3px;font-size:16px;position:relative}.tile input{position:absolute;right:12px;top:10px;width:auto;accent-color:#54f2cc}.tile:has(:checked){border-color:#54f2cc;background:#113336}.tile:focus-within{outline:2px solid white}small{font-weight:400}footer{font-size:13px;text-align:center}output{display:block;font-size:14px;margin-top:12px}output:empty{display:none}
+</style><main><header><svg width="38" height="32" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M3 14v5M11 7v18M19 3v26M27 10v13M35 14v5"/></svg>SINTONIA TECH</header>
+<h1>Vídeo ou só o áudio?</h1><p>Cole o link de um vídeo ou Short do YouTube e escolha como salvar.</p>
+<form id="box"><label>Link do YouTube<input name="url" required type="url" placeholder="https://youtu.be/…" autocomplete="off"></label>
+<section><label class="tile"><input type="radio" name="mode" value="mp4" checked>Vídeo<small>MP4 com áudio</small></label><label class="tile"><input type="radio" name="mode" value="mp3">Áudio<small>Somente MP3</small></label></section>
+<label>Qualidade<select name="quality" id="quality"></select></label><details style="margin-top:20px" open><summary>Conexão com o servidor</summary><p><small>Informe o serviço de conversão configurado pelo administrador.</small></p><label>Endereço HTTPS do servidor<input id="api" type="url" placeholder="https://servidor.exemplo.com" required></label><label>Chave de acesso<input type="password" id="token" autocomplete="off" required></label></details><button id="save"></button><output role="status" id="msg"></output></form>
+<footer>Use apenas para conteúdo próprio ou com autorização para baixar.<br>A qualidade final depende do vídeo original.</footer></main>
+<script>
+const form=document.querySelector('form'), q=document.querySelector('select'), btn=document.querySelector('button'), statusBox=document.querySelector('output');
+function update(){
+const video=form.elements.mode.value==='mp4';
+q.replaceChildren(...(video?[1080,720,480,360]:[192,128,320]).map(n=>new Option(video?'Até '+n+'p':n+' kbps',n)));
+btn.textContent=video?'↓  Baixar vídeo em MP4':'↓  Baixar áudio em MP3';
+statusBox.textContent=''
+}
+form.querySelectorAll('[type=radio]').forEach(r=>r.onchange=update);update();
+form.onsubmit=async e=>{
+e.preventDefault();const server=new URL(document.querySelector('#api').value);
+if(server.protocol!=='https:'){statusBox.textContent='Use um servidor HTTPS.';return}
+const key=document.querySelector('#token').value.trim();
+const data=new URLSearchParams(new FormData(form));
+for(const el of form.elements)el.disabled=true;
+statusBox.textContent='Preparando o arquivo… Mantenha esta página aberta.';
+try{
+const res=await fetch(server.origin+'/baixar',{method:'POST',headers:{Authorization:'Bearer '+key},body:data,redirect:"error"});
+if(!res.ok)throw Error((await res.text()).slice(0,240));if(!res.headers.get("X-File"))throw Error("Resposta inválida do servidor.");
+const a=document.createElement('a');a.href=URL.createObjectURL(await res.blob());a.download=res.headers.get('X-File');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
+statusBox.textContent='Arquivo pronto. Confira os downloads do navegador.'
+}catch(err){statusBox.textContent=err.message==='Failed to fetch'?'Confira o servidor e a autorização do domínio do GitHub Pages.':err.message}
+finally{for(const el of form.elements)el.disabled=false}
+}
+</script></html>
