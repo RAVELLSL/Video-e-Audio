@@ -1,4 +1,4 @@
-import sys, shutil, subprocess, tempfile, webbrowser, re, os
+import sys, shutil, subprocess, tempfile, re, os
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit, parse_qs
@@ -19,20 +19,32 @@ def identify(link):
     return key
 
 def prepare(folder,key,mode,q):
+    os.environ.setdefault('DENO_DIR','/tmp/deno')
     ff=folder/('ffmpeg.exe' if os.name=='nt' else 'ffmpeg')
     shutil.copy(imageio_ffmpeg.get_ffmpeg_exe(),ff)
-    fmt='ba/b' if mode=='mp3' else f'bv[height<={q}][vcodec^=avc1]+ba[ext=m4a]/b[height<={q}]/bv[height<={q}]+ba'
-    subprocess.run([sys.executable,'-m','yt_dlp','--ignore-config','--no-playlist','--match-filter','!is_live & duration <= 1800','--max-filesize','500M','--ffmpeg-location',str(ff),'--merge-output-format','mkv','-f',fmt,'-o',str(folder/'media.%(ext)s'),'https://www.youtube.com/watch?v='+key],check=True,timeout=3600)
-    src=next(folder.glob('media.*'))
+    fmt='ba/b' if mode=='mp3' else f'bv[height<={q}][vcodec^=avc1]+ba[ext=m4a]/b[height<={q}]/bv[height<={q}]+ba/bv[width<={q}]+ba/b[width<={q}]'
+    subprocess.run([sys.executable,'-m','yt_dlp','--ignore-config','--no-cache-dir','--no-playlist','--match-filter','!is_live & duration <= 600','--max-filesize','120M','--ffmpeg-location',str(ff),'--merge-output-format','mkv','-f',fmt,'-o',str(folder/'media.%(ext)s'),'https://www.youtube.com/watch?v='+key],check=True,timeout=480)
+    src=next(f for f in folder.glob('media.*') if f.suffix in ('.mp4','.mkv','.webm','.m4a'))
     out=folder/f'{key}.{mode}'
-    args=['-vn','-c:a','libmp3lame','-b:a',q+'k'] if mode=='mp3' else ['-map','0:v:0','-map','0:a:0','-c:v','libx264','-preset','veryfast','-crf','19','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart']
-    subprocess.run([str(ff),'-loglevel','error','-i',str(src),*args,str(out)],check=True,timeout=3600)
+    if mode=='mp4':
+        direct=subprocess.run([str(ff),'-loglevel','error','-i',str(src),'-map','0:v:0','-map','0:a:0','-c','copy','-movflags','+faststart',str(out)],timeout=90)
+        if direct.returncode==0: return out
+        out.unlink(missing_ok=True)
+    args=['-vn','-c:a','libmp3lame','-b:a',q+'k'] if mode=='mp3' else ['-map','0:v:0','-map','0:a:0','-c:v','libx264','-preset','ultrafast','-threads','2','-crf','19','-pix_fmt','yuv420p','-c:a','aac','-b:a','192k','-movflags','+faststart']
+    subprocess.run([str(ff),'-loglevel','error','-i',str(src),*args,str(out)],check=True,timeout=480)
     return out
 
-import secrets, threading
-origin=os.environ['PAGES_ORIGIN'].rstrip('/')
-token=os.environ['DOWNLOAD_TOKEN']
-if len(token)<24 or not origin.startswith('https://'): raise ValueError('Confira PAGES_ORIGIN e DOWNLOAD_TOKEN')
+import threading,time,redis
+from datetime import datetime,timezone,timedelta
+db=redis.Redis.from_url(os.environ['REDIS_URL'],socket_timeout=4,socket_connect_timeout=4)
+def reserve():
+    day=datetime.now(timezone(timedelta(hours=-3))).date()
+    key='downloads:'+str(day)
+    with db.pipeline() as pipe:
+        used,_=pipe.incr(key).expire(key,172800).execute()
+    return used<=10
+origin='https://ravellsl.github.io'
+last=0
 lock=threading.Lock()
 class Handler(BaseHTTPRequestHandler):
     def end_headers(self):
@@ -43,12 +55,16 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header('Cache-Control','no-store')
         super().end_headers()
     def do_OPTIONS(self): self.reply(204,b'')
-    def do_GET(self): self.reply(200,b'Sintonia API')
+    def do_GET(self): self.reply(200,b'Video e Audio')
     def do_POST(self):
-        if self.path!='/baixar' or self.headers.get('Origin')!=origin or not secrets.compare_digest(self.headers.get('Authorization','').encode(),('Bearer '+token).encode()):
-            return self.reply(403,b'Confira a chave e a origem autorizada.')
+        if self.path!='/baixar' or self.headers.get('Origin')!=origin:
+            return self.reply(403,b'Origem invalida.')
         if not lock.acquire(False): return self.reply(429,b'Servidor ocupado. Tente novamente em instantes.')
-        try: self.process()
+        global last
+        try:
+            if time.monotonic()-last<5: return self.reply(429,b'Aguarde alguns segundos.')
+            last=time.monotonic()
+            self.process()
         finally: lock.release()
     def process(self):
         try:
@@ -60,10 +76,15 @@ class Handler(BaseHTTPRequestHandler):
             if q not in {'mp4':['360','480','720','1080'],'mp3':['128','192','320']}[mode]: raise ValueError
         except (TypeError,ValueError,KeyError,IndexError):
             return self.reply(400,'Confira o link do vídeo e a qualidade escolhida.'.encode())
+        try:
+            if not reserve():
+                return self.reply(429,'Os 10 pedidos de hoje foram usados. Tente após a meia-noite de Brasília.'.encode())
+        except redis.RedisError:
+            return self.reply(503,b'Controle de cota indisponivel. Tente mais tarde.')
         with tempfile.TemporaryDirectory() as tmp:
             try: out=prepare(Path(tmp),key,mode,q)
             except (OSError,subprocess.SubprocessError,StopIteration):
-                return self.reply(422,'Falha ao obter ou converter o vídeo. Confira se é público, tente outra qualidade e consulte a janela do programa.'.encode())
+                return self.reply(422,'Falha ao obter ou converter o vídeo. Verifique se é público e tem até 10 minutos. O YouTube pode restringir o acesso.'.encode())
             self.send_response(200)
             self.send_header('Content-Type','audio/mpeg' if mode=='mp3' else 'video/mp4')
             self.send_header('X-File',out.name)
