@@ -6,7 +6,7 @@
 <p role="status" style="font-size:14px;color:#ffda9c">O YouTube bloqueou os últimos pedidos de vídeo e áudio deste serviço. Cada tentativa conta na cota diária, mesmo se falhar.</p><form id="box"><label>Link do YouTube<input name="url" required type="url" placeholder="https://youtu.be/…" autocomplete="off"></label>
 <section><label class="tile"><input type="radio" name="mode" value="mp4" checked>Vídeo<small>MP4 com áudio</small></label><label class="tile"><input type="radio" name="mode" value="mp3">Áudio<small>Somente MP3</small></label></section>
 <button id="save"></button><output role="status" id="msg"></output></form>
-<footer>Use apenas para conteúdo próprio ou com autorização para baixar.<br>Vídeos públicos de até 10 minutos. Qualidade automática.<br>Limite compartilhado de 10 pedidos por dia, renovado à meia-noite de Brasília.</footer></main>
+<footer>Use apenas para conteúdo próprio ou com autorização para baixar.<br>Vídeos públicos de até 10 minutos. Qualidade automática.<br>Limite compartilhado de 10 pedidos por dia, renovado à meia-noite de Brasília.<br><a style="display:inline-block;margin-top:18px;color:#92d5c9" href="https://video-e-audio-rsl.onrender.com/admin" rel="noreferrer">Área administrativa</a></footer></main>
 <script>
 const form=document.querySelector('form'), btn=document.querySelector('button'), statusBox=document.querySelector('output');
 function update(){
