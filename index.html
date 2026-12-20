@@ -6,7 +6,7 @@
 <form id="box"><label>Link do YouTube<input name="url" required type="url" placeholder="https://youtu.be/…" autocomplete="off"></label>
 <section><label class="tile"><input type="radio" name="mode" value="mp4" checked>Vídeo<small>MP4 com áudio</small></label><label class="tile"><input type="radio" name="mode" value="mp3">Áudio<small>Somente MP3</small></label></section>
 <button id="save"></button><output role="status" id="msg"></output></form>
-<footer>Use apenas para conteúdo próprio ou com autorização para baixar.<br>Vídeos públicos de até 30 minutos. A qualidade é automática.</footer></main>
+<footer>Use apenas para conteúdo próprio ou com autorização para baixar.<br>Vídeos públicos de até 10 minutos. Qualidade automática.<br>Limite compartilhado de 10 pedidos por dia, renovado à meia-noite de Brasília.</footer></main>
 <script>
 const form=document.querySelector('form'), btn=document.querySelector('button'), statusBox=document.querySelector('output');
 function update(){
@@ -15,17 +15,17 @@ btn.textContent=video?'↓  Baixar vídeo em MP4':'↓  Baixar áudio em MP3';
 statusBox.textContent=''
 }
 form.querySelectorAll('[type=radio]').forEach(r=>r.onchange=update);update();
-const service='';
+const service='https://video-e-audio-rsl.onrender.com';
 form.onsubmit=async e=>{
 e.preventDefault();
 if(!service){statusBox.textContent='O serviço de download ainda está em ativação.';return}
 const data=new URLSearchParams(new FormData(form));
 data.set('quality',data.get('mode')==='mp4'?'720':'192');
 for(const el of form.elements)el.disabled=true;
-statusBox.textContent='Preparando o arquivo… Mantenha esta página aberta.';
+statusBox.textContent='Preparando o arquivo… A primeira solicitação pode demorar um pouco. Mantenha a página aberta.';
 try{
 const res=await fetch(service+'/baixar',{method:'POST',credentials:'omit',body:data,redirect:"error"});
-if(!res.ok)throw Error((await res.text()).slice(0,240));if(!res.headers.get("X-File"))throw Error("Resposta inválida do servidor.");
+if(!res.ok)throw Error([400,422,429,503].includes(res.status)&&res.headers.get('content-type')?.startsWith('text/plain')?(await res.text()).slice(0,240):'O serviço não respondeu. Tente novamente em instantes.');if(!res.headers.get("X-File"))throw Error("Resposta inválida do servidor.");
 const a=document.createElement('a');a.href=URL.createObjectURL(await res.blob());a.download=res.headers.get('X-File');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),60000);
 statusBox.textContent='Arquivo pronto. Confira os downloads do navegador.'
 }catch(err){statusBox.textContent=err.message==='Failed to fetch'?'Serviço indisponível. Tente novamente mais tarde.':err.message}
