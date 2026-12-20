@@ -5,7 +5,7 @@
 <h1>Vídeo ou só o áudio?</h1><p>Cole o link de um vídeo ou Short do YouTube e escolha como salvar.</p>
 <form id="box"><label>Link do YouTube<input name="url" required type="url" placeholder="https://youtu.be/…" autocomplete="off"></label>
 <section><label class="tile"><input type="radio" name="mode" value="mp4" checked>Vídeo<small>MP4 com áudio</small></label><label class="tile"><input type="radio" name="mode" value="mp3">Áudio<small>Somente MP3</small></label></section>
-<label>Qualidade<select name="quality" id="quality"></select></label><details style="margin-top:20px" open><summary>Conexão com o servidor</summary><p><small>Informe o serviço de conversão configurado pelo administrador.</small></p><label>Endereço HTTPS do servidor<input id="api" type="url" placeholder="https://servidor.exemplo.com" required></label><label>Chave de acesso<input type="password" id="token" autocomplete="off" required></label></details><button id="save"></button><output role="status" id="msg"></output></form>
+<label>Qualidade<select name="quality" id="quality"></select></label><details style="margin-top:20px" open><summary>Conexão com o servidor</summary><p><small>Use o endereço do serviço de conversão. Cadastre servidores de confiança. O teste verifica a resposta da API. A chave não é salva.</small></p><label>Servidores disponíveis<select id="servers" style="margin-bottom:14px"></select></label><small id="empty">Nenhum servidor cadastrado neste navegador.</small><button type="button" id="remove" style="background:transparent;color:#ffbcac;margin:0 0 12px;padding:6px" hidden>Remover da lista</button><label>Endereço HTTPS do servidor<input id="api" type="url" placeholder="https://" required></label><button type="button" id="probe" style="margin:12px 0;background:#263f50;color:white">Testar e adicionar à lista</button><output role="status" id="connection"></output><label>Chave de acesso<input type="password" id="token" autocomplete="off" required></label></details><button id="save"></button><output role="status" id="msg"></output></form>
 <footer>Use apenas para conteúdo próprio ou com autorização para baixar.<br>A qualidade final depende do vídeo original.</footer></main>
 <script>
 const form=document.querySelector('form'), q=document.querySelector('select'), btn=document.querySelector('button'), statusBox=document.querySelector('output');
@@ -16,8 +16,45 @@ btn.textContent=video?'↓  Baixar vídeo em MP4':'↓  Baixar áudio em MP3';
 statusBox.textContent=''
 }
 form.querySelectorAll('[type=radio]').forEach(r=>r.onchange=update);update();
+const endpoint=document.querySelector('#api'),probe=document.querySelector('#probe'),info=document.querySelector('#connection');
+const storageKey='sintonia-downloads.origin';
+const list=document.querySelector('#servers'),removeBtn=document.querySelector('#remove'),empty=document.querySelector('#empty');
+let saved=[];
+try{saved=JSON.parse(localStorage.getItem(storageKey)||'[]').filter(v=>typeof v==='string'&&v.startsWith('https://')&&new URL(v).origin===v)}catch{saved=[]}
+function refresh(value){
+ list.replaceChildren(...saved.map(v=>new Option(v,v)),new Option('Cadastrar novo servidor…',''));
+ list.value=value;removeBtn.hidden=!value;empty.hidden=!!saved.length;
+}
+function persist(){
+ try{localStorage.setItem(storageKey,JSON.stringify(saved))}catch{info.textContent+=' Lista temporária nesta aba.'}
+}
+function choose(value){
+ refresh(value);endpoint.value=value;document.querySelector('#token').value='';info.textContent='';statusBox.textContent='';
+}
+choose(saved[0]||'');
+list.onchange=()=>choose(list.value);
+removeBtn.onclick=()=>{saved=saved.filter(v=>v!==list.value);choose(saved[0]||'');persist()};
+function address(){
+ const url=new URL(endpoint.value.trim());
+ if(url.protocol!=='https:'||url.username||url.password||url.search||url.hash||!['/','/baixar'].includes(url.pathname))throw Error();
+ return url
+}
+endpoint.oninput=()=>{info.textContent='';document.querySelector('#token').value='';list.value="";removeBtn.hidden=true;};
+probe.onclick=async()=>{
+ let u;try{u=address()}catch{info.textContent='Informe uma URL HTTPS válida do servidor.';return}
+ probe.disabled=list.disabled=endpoint.disabled=removeBtn.disabled=btn.disabled=true;info.textContent='Verificando conexão…';
+ try{
+ const response=await fetch(u.origin+'/',{redirect:'error',credentials:'omit',signal:AbortSignal.timeout(90000)});
+ if(u.origin!==address().origin)return;
+ if(!response.ok||await response.text()!=='Sintonia API')throw Error();
+ endpoint.value=u.origin;
+ info.textContent='Servidor conectado.';
+ saved=[u.origin,...saved.filter(v=>v!==u.origin)];refresh(u.origin);info.textContent+=' Adicionado à lista.';persist();
+ }catch{info.textContent='Servidor indisponível ou incompatível. Confira a URL e a configuração do serviço.'}
+ finally{probe.disabled=list.disabled=endpoint.disabled=removeBtn.disabled=btn.disabled=false}
+};
 form.onsubmit=async e=>{
-e.preventDefault();const server=new URL(document.querySelector('#api').value);
+e.preventDefault();let server;try{server=address()}catch{statusBox.textContent='Confira o endereço HTTPS do servidor.';return}
 if(server.protocol!=='https:'){statusBox.textContent='Use um servidor HTTPS.';return}
 const key=document.querySelector('#token').value.trim();
 const data=new URLSearchParams(new FormData(form));
