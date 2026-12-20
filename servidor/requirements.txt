@@ -1,3 +1,4 @@
 yt-dlp[default]
 deno
 imageio-ffmpeg
+redis>=5,<8
